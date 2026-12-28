@@ -16,20 +16,42 @@ DEFAULT_CONFIG = {
 }
 
 
-def fetch_browser_cookies() -> dict:
-    try:
-        import browser_cookie3
-    except ImportError:
-        logger.error(
-            "browser-cookie3 not installed. Run: pip install browser-cookie3")
-        return {}
+_COOKIE_FETCH_ERRORS: list[str] = []
 
+
+def _record_failure(name: str, exc: Exception, backend: str) -> None:
+    msg = f"{type(exc).__name__}: {exc}"
+    _COOKIE_FETCH_ERRORS.append(f"{name}: {msg}")
+    logger.debug(f"Cookie fetch from {name} failed ({backend}): {msg}")
+
+
+def _fetch_with_rookie(rookie_cookies) -> dict:
+    browsers = [("Chrome", "chrome"), ("Edge", "edge"), ("Firefox", "firefox")]
+    for name, browser in browsers:
+        try:
+            rows = rookie_cookies.read(browser=browser).as_list()
+            cookies = {
+                row["name"]: row["value"]
+                for row in rows
+                if "coursera.org" in (row.get("domain") or "")
+            }
+            if "CAUTH" in cookies:
+                logger.success(f"Fetched Coursera cookies from {name}")
+                return cookies
+            _COOKIE_FETCH_ERRORS.append(
+                f"{name}: no Coursera session found "
+                f"({len(cookies)} cookie(s), CAUTH missing)")
+        except Exception as exc:
+            _record_failure(name, exc, "rookie-cookies")
+    return {}
+
+
+def _fetch_with_browser_cookie3(browser_cookie3) -> dict:
     browsers = [
         ("Chrome", browser_cookie3.chrome),
         ("Firefox", browser_cookie3.firefox),
         ("Edge", browser_cookie3.edge),
     ]
-
     for name, browser_fn in browsers:
         try:
             cj = browser_fn(domain_name=".coursera.org")
@@ -37,11 +59,42 @@ def fetch_browser_cookies() -> dict:
             if "CAUTH" in cookies:
                 logger.success(f"Fetched Coursera cookies from {name}")
                 return cookies
-        except Exception:
-            continue
+            _COOKIE_FETCH_ERRORS.append(
+                f"{name}: no Coursera session found "
+                f"({len(cookies)} cookie(s), CAUTH missing)")
+        except Exception as exc:
+            _record_failure(name, exc, "browser-cookie3")
+    return {}
+
+
+def fetch_browser_cookies() -> dict:
+    _COOKIE_FETCH_ERRORS.clear()
+
+    try:
+        import rookie_cookies
+    except ImportError:
+        rookie_cookies = None
+
+    if rookie_cookies is not None:
+        cookies = _fetch_with_rookie(rookie_cookies)
+    else:
+        try:
+            import browser_cookie3
+        except ImportError:
+            msg = ("No cookie backend installed. Run: pip install "
+                   "rookie-cookies (Python >= 3.11) or browser-cookie3")
+            logger.error(msg)
+            _COOKIE_FETCH_ERRORS.append(msg)
+            return {}
+        cookies = _fetch_with_browser_cookie3(browser_cookie3)
+
+    if cookies:
+        return cookies
 
     logger.warning(
         "Could not find Coursera cookies in any browser. Make sure you're logged into Coursera.")
+    for err in _COOKIE_FETCH_ERRORS:
+        logger.debug(f"  {err}")
     return {}
 
 
@@ -63,6 +116,12 @@ def load_config() -> dict:
         else:
             logger.error(
                 f"No cookies found. Log into Coursera in your browser and retry, or manually edit {CONFIG_FILE}")
+            for err in _COOKIE_FETCH_ERRORS:
+                logger.error(f"  - {err}")
+            logger.error(
+                "Common causes on Windows: Chrome/Edge uses App-Bound cookie encryption (v20), "
+                "which requires rookie-cookies (pip install rookie-cookies, Python >= 3.11) "
+                "or a closed browser. Try Firefox, or add cookies manually.")
             sys.exit(1)
 
     return config

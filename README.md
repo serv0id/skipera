@@ -33,7 +33,7 @@ On first run, skipera creates a config file at `~/.skipera/config.json`.
 
 If you're logged into Coursera in your browser (Chrome, Firefox, or Edge), skipera will automatically fetch the required cookies. Just run the command and it handles the rest. Expired cookies are also re-fetched automatically.
 
-> **Note:** On Windows, Chrome must be closed for cookie fetching to work. On macOS, you may see a Keychain access prompt.
+> **Note:** On Windows, cookie fetching uses `rookie-cookies` (Python >= 3.11) to handle Chrome/Edge's App-Bound Encryption (v20). Some antivirus tools may flag its COM-injection path; if that happens, use Firefox or manual cookies. On macOS, you may see a Keychain access prompt.
 
 ### Cookies (manual)
 

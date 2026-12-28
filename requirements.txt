@@ -5,3 +5,5 @@ loguru==0.7.2
 pydantic==2.11.7
 requests==2.32.3
 google-genai>=1.51.0
+browser-cookie3>=0.19
+rookie-cookies>=0.6.0; python_version >= '3.11'
